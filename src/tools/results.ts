@@ -19,23 +19,51 @@ export const recordCheck = defineTool({
     "Ved 'ikke testet' gjelder egne krav til innholdet (det vises i rapporten): `actual` = konkret årsak, med " +
     "kall-ID (f.eks. 'PDP svarte Indeterminate (#6, #7) fordi ressursen mangler policy'), og `coverage` = hva som " +
     "skal til for å teste (f.eks. 'en ressurs med policy for read', 'to samtidige kall', 'firma med klient'). " +
-    "Aldri generiske formuleringer som 'rakk ikke'.",
+    "Aldri generiske formuleringer som 'rakk ikke'.\n" +
+    "'ikke aktiv': funksjonaliteten finnes ikke i miljøet ennå (flagg av, ikke deployet - f.eks. 404 på den nye " +
+    "ruten mens en kjent rute svarer). Krever kallet som viser det. Da skannes endringen automatisk på nytt senere. " +
+    "Bruk det bare for miljøet, aldri for noe du ikke rakk.\n" +
+    "`kind`: 'krav' for akseptansekriterier. 'uautorisert' for tilgangstesten som er påkrevd i hver økt: en " +
+    "EKSISTERENDE bruker eller part uten tilgang (ingen relasjon, feil rolle, annen virksomhet) prøver " +
+    "funksjonaliteten. Ugyldige eller ikke-eksisterende UUID-er tester validering, ikke tilgang, og teller ikke. " +
+    "Et testet 'uautorisert'-krav må vise til kall fra minst to brukere: en som SKAL ha tilgang (positiv kontroll) " +
+    "og en som ikke skal. `coverage`: hvem som ikke skal ha tilgang, og hvorfor.",
   strict: true,
   input: z.strictObject({
     criterion: z.string(),
+    kind: z.enum(["krav", "uautorisert"]),
     coverage: z.string(),
     source: z.string(),
-    result: z.enum(["bestått", "feilet", "ikke testet"]),
+    result: z.enum(["bestått", "feilet", "ikke testet", "ikke aktiv"]),
     expected: z.string(),
     actual: z.string(),
     calls: z.array(z.number().int()),
   }),
-  label: (i) => `📋 [${i.result}] ${i.criterion}`,
+  label: (i) => `${i.kind === "uautorisert" ? "🔒" : "📋"} [${i.result}] ${i.criterion}`,
   run: (check, s) => {
     const missing = missingCalls(check.calls, s);
     if (missing.length) return { content: `Ukjente kall-ID-er: ${missing.join(", ")}`, isError: true };
     if (check.result !== "ikke testet" && check.calls.length === 0) {
-      return { content: "Et testet krav må vise til minst ett kall (calls).", isError: true };
+      return {
+        content:
+          check.result === "ikke aktiv"
+            ? "'ikke aktiv' må vise til kallet som viser at funksjonaliteten mangler i miljøet (calls)."
+            : "Et testet krav må vise til minst ett kall (calls).",
+        isError: true,
+      };
+    }
+    if (check.kind === "uautorisert" && (check.result === "bestått" || check.result === "feilet")) {
+      const users = new Set(s.httpLog.filter((e) => check.calls.includes(e.id)).map((e) => e.user));
+      if (users.size < 2) {
+        return {
+          content:
+            "En tilgangstest ('uautorisert') må vise til kall fra minst to brukere: en positiv kontroll med en " +
+            "bruker som SKAL ha tilgang, og samme kall med en eksisterende bruker som IKKE skal ha det. " +
+            `Kallene her er fra ${users.size} bruker. Bytt bruker (switch_user/pick_test_user/use_test_user) og ` +
+            "prøv igjen, eller registrer 'ikke testet' med årsak.",
+          isError: true,
+        };
+      }
     }
     // Samme krav registrert på nytt (f.eks. etter et nytt forsøk) erstatter det gamle.
     const key = (c: { criterion: string }) => c.criterion.trim().toLowerCase();

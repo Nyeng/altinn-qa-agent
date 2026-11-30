@@ -42,7 +42,7 @@ src/
   altinn/               testbrukere (katalog etter brukerflyt), token generator, og pvt-knowledge.ts:
                         K6-klienter og scopes fra platform-validation-tests, lest fra GitHub (ingen kopi)
   report/render.ts      kort rapport: Verifisert + Funn
-scripts/                polling, charter og publisering i GitHub Actions (ren node, ingen avhengigheter)
+scripts/                polling, charter, ny skanning (rescan.mjs) og publisering i GitHub Actions (ren node)
 test/                   node:test via tsx
 ```
 
@@ -58,6 +58,10 @@ test/                   node:test via tsx
 - **Ikke kopier kunnskap fra platform-validation-tests.** Les den fra GitHub (`altinn/pvt-knowledge.ts`), så den
   aldri driver fra kilden. Tjenesteeier-scopes begrenses til PVT-lista minus admin, deploy og varselutsending.
 - **Rapporten bygges fra HTTP-loggen**, ikke fra modellens tekst. Den skal være kort: Verifisert + Funn.
+- **Hver feature får en tilgangstest** med en eksisterende bruker som IKKE skal ha tilgang (`kind: "uautorisert"`,
+  kall fra minst to brukere). Ugyldige UUID-er teller ikke. Håndheves i `record_check`, løkka og rapporten.
+- **Ingenting skal glippe.** Det som ikke er aktivt i miljøet ennå (`ikke aktiv`) eller feilet, skannes på nytt
+  (`scripts/rescan.mjs`). Det som gis opp, åpnes med etiketten `ikke-testet` - aldri bare lukket.
 - **Ingen modul-global tilstand.** Tilstand hører hjemme i `Session`; `fetch` og API-klienten injiseres.
 - **MCP-serveren og agentløkka deler verktøy.** Alt går gjennom `createTools` og `runTool`, så sperrer og maskering
   gjelder likt. Ingen sikkerhetslogikk i `src/mcp/`, og ingenting skrives til stdout der (det er protokollkanalen).

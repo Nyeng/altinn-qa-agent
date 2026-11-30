@@ -17,10 +17,16 @@
 // Åpne issues er bare det som er til vurdering: rapporter med funn (label «mulig-bug»). Forespørsler som venter, kjører
 // eller er ferdige uten funn, er lukket.
 // Det som ikke skal kjøres (frontend-Features, Features med bare tester, PR-er bak frontend-flagg), får ingen issue.
-// PR-er bak backend-flagg venter til avkrysningsboksen for flagget er krysset av (se flags.mjs).
+// PR-er bak backend-flagg starter når avkrysningsboksen er krysset av, når environments/<miljø>.json sier at flagget
+// er på, eller som en sonde etter et døgn (deretter med økende avstand) - ingen skal måtte huske å krysse av.
+//
+// Ingenting skal glippe (se rescan.mjs): rapporter med krav som «ikke aktiv» og økter som feiler, legges tilbake i
+// køen med et nytt forsøk senere. Det som gis opp (ikke deployet på en uke, ikke aktiv etter maks forsøk), åpnes
+// med etiketten «ikke-testet» i stedet for å bli liggende lukket.
 //
 // Miljø: GH_TOKEN, GITHUB_REPOSITORY, SNOKEN_ALLOWED_USERS, SNOKEN_DEPLOY_DELAY_MINUTES, SNOKEN_AUTO_ENV,
-//        SNOKEN_DAILY_MAX, SNOKEN_AUTO (false = slå av automatikken), LOOKBACK_HOURS, DRY_RUN.
+//        SNOKEN_DAILY_MAX, SNOKEN_AUTO (false = slå av automatikken), LOOKBACK_HOURS, DRY_RUN,
+//        SNOKEN_RESCAN_HOURS, SNOKEN_MAX_RESCANS.
 import {
   closingIssues,
   completedFeaturesSince,
@@ -31,10 +37,12 @@ import {
   SOURCE_REPO,
   mergedPullRequestsSince,
 } from "./altinn.mjs";
-import { flagCheckbox, flagEnabled, flagsInDiff, isFrontendFlag } from "./flags.mjs";
+import { existsSync, readFileSync } from "node:fs";
+import { flagCheckbox, flagEnabled, flagsInDiff, flagsOnInEnvironment, isFrontendFlag } from "./flags.mjs";
 import { issueIntro, issueTitle, noBacklink } from "./issue-text.mjs";
 import { CATEGORIES, classify, isRuntimeCode } from "./pr-testability.mjs";
-import { setStatus } from "./publish.mjs";
+import { markMissed, setStatus } from "./publish.mjs";
+import { readRequest, RESCAN_HOURS, rescanWait, WAITING_LABEL } from "./rescan.mjs";
 
 const OWN_REPO = process.env.GITHUB_REPOSITORY ?? "Nyeng/altinn-qa-agent";
 const ALLOWED_USERS = (process.env.SNOKEN_ALLOWED_USERS ?? "Nyeng").split(",").map((u) => u.trim().toLowerCase());
@@ -44,7 +52,7 @@ const LOOKBACK_HOURS = Number(process.env.LOOKBACK_HOURS ?? 72);
 const GIVE_UP_HOURS = 7 * 24; // merget, men aldri sett deployet
 const MAX_RUNS_PER_POLL = 3;
 const LABEL = "snoken";
-const WAITING = "snoken-venter";
+const WAITING = WAITING_LABEL;
 const DRY_RUN = process.env.DRY_RUN === "true";
 const AUTO = process.env.SNOKEN_AUTO !== "false";
 const AUTO_ENV = process.env.SNOKEN_AUTO_ENV || "at22";
@@ -173,13 +181,18 @@ function registerAutoPullRequests(since) {
       sourceUrl: pr.url,
       charter: "",
       feature: feature?.number,
-      ...(backendFlags.length ? { flags: backendFlags } : {}),
+      // Bak flagg uten avkrysning: første sonde etter et døgn (se flagState).
+      ...(backendFlags.length
+        ? { flags: backendFlags, rescanAfter: new Date(Date.now() + RESCAN_HOURS * 3600_000).toISOString() }
+        : {}),
     };
     createRequestIssue({
       key,
       req,
       title: issueTitle({ title: pr.title, number: pr.number, env: AUTO_ENV }),
-      status: backendFlags.length ? "🚩 Venter på at flagget slås på" : "⏳ Venter på deploy",
+      status: backendFlags.length
+        ? "🚩 Venter på at flagget slås på - prøves automatisk om et døgn"
+        : "⏳ Venter på deploy",
       extra: backendFlags.length ? flagCheckbox(backendFlags, AUTO_ENV) : undefined,
       intro: issueIntro({
         title: pr.title,
@@ -331,7 +344,10 @@ export function readiness(req) {
 
   if (statuses.some((s) => s.status === "ikke-deployet")) {
     if (minutesSinceMerge > GIVE_UP_HOURS * 60)
-      return { done: `Merget for over ${GIVE_UP_HOURS / 24} dager siden, men aldri sett deployet til ${req.env}.` };
+      return {
+        done: `Merget for over ${GIVE_UP_HOURS / 24} dager siden, men aldri sett deployet til ${req.env}.`,
+        missed: true,
+      };
     return {
       waiting: `Merget, men ikke deployet ennå: ${statuses
         .filter((s) => s.status === "ikke-deployet")
@@ -399,6 +415,33 @@ function featureReadiness(req) {
   return { ready: true, note: `${note}.` };
 }
 
+// Flaggstatus for en PR bak backend-flagg. Starter når boksen er krysset av, når miljøfila sier at flagget er på,
+// eller som sonde når det planlagte tidspunktet er passert - da avgjør agenten om funksjonaliteten er aktiv,
+// og registrerer «ikke aktiv» hvis ikke (så kommer den tilbake hit med lengre ventetid).
+function flagState(req, body) {
+  if (!req.flags?.length || req.force || flagEnabled(body)) return {};
+  const confirmed = flagsOnInEnvironment(req.flags, environmentFile(req.env));
+  if (confirmed) return { note: `${confirmed}.` };
+  const due = !req.rescanAfter || Date.parse(req.rescanAfter) <= Date.now();
+  if (!due) {
+    return {
+      waiting:
+        `🚩 Venter på at ${req.flags.join(", ")} slås på i ${req.env} - prøves automatisk ` +
+        `${req.rescanAfter.slice(0, 10)} (eller kryss av i issuen).`,
+    };
+  }
+  return {
+    note:
+      `Sonde: flagget ${req.flags.join(", ")} er ikke bekreftet på i ${req.env}. Sjekk først om funksjonaliteten ` +
+      `er aktiv; er den ikke det, registrer kravene som 'ikke aktiv' med få kall.`,
+  };
+}
+
+function environmentFile(env) {
+  const file = new URL(`../environments/${env}.json`, import.meta.url);
+  return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : undefined;
+}
+
 // Økter startet i dag (alle kilder), for dagstaket.
 function runsToday() {
   const today = new Date().toISOString().slice(0, 10);
@@ -432,16 +475,19 @@ function startReady() {
   let started = 0;
   const alreadyToday = runsToday();
   for (const issue of waiting) {
-    const meta = issue.body.match(/<!-- snoken:(.*) -->/)?.[1];
-    if (!meta) continue;
-    const req = JSON.parse(meta);
-    const r =
-      req.flags?.length && !req.force && !flagEnabled(issue.body)
-        ? { waiting: `🚩 Venter på at ${req.flags.join(", ")} slås på i ${req.env} (kryss av i issuen).` }
-        : readiness(req);
+    const req = readRequest(issue.body);
+    if (!req) continue;
+    const flag = flagState(req, issue.body);
+    const wait = flag.waiting ?? rescanWait(req);
+    const r = wait ? { waiting: wait } : readiness(req);
+    if (r.ready && flag.note) r.note = [r.note, flag.note].filter(Boolean).join(" ");
 
     if (r.done) {
       log(`#${issue.number}: ${r.done}`);
+      if (r.missed) {
+        if (!DRY_RUN) markMissed(issue.number, `⚠️ ${r.done} Må følges opp manuelt.`);
+        continue;
+      }
       if (!DRY_RUN) {
         setStatus(issue.number, /^[⚪🔵]/u.test(r.done) ? r.done : `⏹️ ${r.done}`);
         gh(["issue", "edit", String(issue.number), "-R", OWN_REPO, "--remove-label", WAITING]);
@@ -451,7 +497,7 @@ function startReady() {
     }
     if (r.waiting) {
       log(`#${issue.number}: ⏳ ${r.waiting}`);
-      if (!DRY_RUN) setStatus(issue.number, r.waiting.startsWith("🚩") ? r.waiting : `⏳ ${r.waiting}`);
+      if (!DRY_RUN) setStatus(issue.number, /^[🚩🔁]/u.test(r.waiting) ? r.waiting : `⏳ ${r.waiting}`);
       continue;
     }
     if (alreadyToday + started >= DAILY_MAX) {

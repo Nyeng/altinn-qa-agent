@@ -42,8 +42,13 @@ jobs:
       SNOKEN_DAILY_MAX: ${{ vars.SNOKEN_DAILY_MAX || '5' }}
       SNOKEN_NOT_BEFORE: ${{ vars.SNOKEN_NOT_BEFORE }} # f.eks. "2026-10-29T10:00:00Z" - eldre endringer testes ikke
       SNOKEN_SKIP_PRS: ${{ vars.SNOKEN_SKIP_PRS }} # f.eks. "4725,4726" - vurdert manuelt, testes ikke
+      SNOKEN_RESCAN_HOURS: ${{ vars.SNOKEN_RESCAN_HOURS || '24' }} # første ventetid før ny skanning (øker til 3x)
+      SNOKEN_MAX_RESCANS: ${{ vars.SNOKEN_MAX_RESCANS || '8' }} # deretter «ikke-testet» og åpen issue
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: scripts
+          # environments/: flaggstatus per miljø - et flagg som er bekreftet på, trenger ingen avkrysning
+          sparse-checkout: |
+            scripts
+            environments
       - run: node scripts/poll-altinn-auth.mjs

@@ -8,7 +8,7 @@ import { runAgent, type AgentEvent } from "./agent/loop.js";
 import { systemPrompt } from "./agent/prompt.js";
 import { Session } from "./agent/session.js";
 import { loadConfig } from "./config.js";
-import { newFindings, renderReport, runStatus } from "./report/render.js";
+import { needsRescan, newFindings, renderReport, runStatus } from "./report/render.js";
 import { createTools } from "./tools/index.js";
 
 const charterPath = process.argv.slice(2).find((a) => !a.startsWith("--"));
@@ -55,6 +55,8 @@ await writeFile(path.join("reports", "latest.md"), report);
 await writeFile(path.join("reports", "status.txt"), runStatus(result.checks));
 // Antall nye funn (ikke kjent i altinn-auth) styrer om issuen står åpen til vurdering eller lukkes.
 await writeFile(path.join("reports", "findings.txt"), String(newFindings(result.findings)));
+// Noe er ikke aktivt i miljøet ennå (flagg av, ikke deployet): pollingen skanner endringen på nytt senere.
+await writeFile(path.join("reports", "rescan.txt"), String(needsRescan(result.checks)));
 await writeFile(
   path.join("reports", "session.json"),
   JSON.stringify({ env: config.env, model: config.model, ...result }, null, 2),

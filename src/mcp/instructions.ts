@@ -20,6 +20,9 @@ Slik brukes de:
 - api_reference slår opp endepunkter og token-type i K6-klientene. known_issues søker i altinn-auth.
 - record_check og report_finding registrerer krav og funn med kall-ID-ene som bevis. write_report skriver
   rapporten til en .md-fil under reports/.
+- Hver feature skal ha en tilgangstest (record_check med kind "uautorisert"): en eksisterende bruker som IKKE skal
+  ha tilgang prøver funksjonaliteten, med positiv kontroll fra en som skal. Ugyldige UUID-er teller ikke.
+  "ikke aktiv" er for funksjonalitet som ikke er i miljøet ennå (flagg av, ikke deployet).
 
 Økten lagres på disk (reports/mcp/<miljø>) og fortsetter etter omstart: kall-logg, brukere, krav, funn og hva
 økten har opprettet. Se den med session_status. Start en ny test med reset_session.

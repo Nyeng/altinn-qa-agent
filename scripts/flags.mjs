@@ -26,3 +26,13 @@ export function flagEnabled(body) {
   const box = body.match(/^- \[( |x|X)\] Flagget .* er på i /m);
   return box ? box[1] !== " " : undefined;
 }
+
+/**
+ * Er alle flaggene bekreftet på i miljøfila (environments/<miljø>.json → flags)? Da trengs ingen avkrysning.
+ * @returns {string | undefined} merknad til rapporten (med dato), eller undefined
+ */
+export function flagsOnInEnvironment(flags, envFile) {
+  const known = flags.map((f) => [f, envFile?.flags?.[f]]);
+  if (!flags.length || known.some(([, s]) => !s?.on)) return undefined;
+  return `Flagg på ifølge environments-fila: ${known.map(([f, s]) => `${f} (sjekket ${s.checked})`).join(", ")}`;
+}

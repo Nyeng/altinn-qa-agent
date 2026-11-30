@@ -47,7 +47,8 @@ export const CATEGORIES = {
     run: true,
     guidance:
       "Endringen ligger bak et feature-flagg. Finn flaggnavnet i diffen og sjekk om oppførselen er aktiv i miljøet. " +
-      "Er den ikke aktiv, registrer kravene som 'ikke testet' med begrunnelse - det er ikke et funn. Få kall.",
+      "Er den ikke aktiv, registrer kravene som 'ikke aktiv' med kallet som viser det - det er ikke et funn, og " +
+      "endringen skannes automatisk på nytt til flagget er på. Få kall.",
   },
   // Kjøres ikke: regresjon dekkes allerede av teamets eksisterende tester. Son of Vegard brukes til nye features.
   regresjon: {
