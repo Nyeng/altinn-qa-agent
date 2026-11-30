@@ -147,6 +147,7 @@ describe("MCP-økten på disk", () => {
     await mcp.call("http_request", { method: "GET", path: "/resource/x", why: "les" });
     await mcp.call("record_check", {
       criterion: "Ressursen kan leses",
+      kind: "krav",
       coverage: "GET",
       source: "utledet",
       result: "bestått",
@@ -156,7 +157,10 @@ describe("MCP-økten på disk", () => {
     });
 
     const file = path.join(dir, "gui", "test.md");
-    assert.match(await mcp.text("write_report", { file, title: "PR #1" }), /1 krav, 0 funn\)\. Status: ✅ Testet/);
+    assert.match(
+      await mcp.text("write_report", { file, title: "PR #1" }),
+      /1 krav, 0 funn\)\. Status: 🟡 Delvis testet \(1 av 2 krav – mangler tilgangstest\)/,
+    );
     assert.match(readFileSync(file, "utf8"), /### 🕵️ PR #1 · at22[\s\S]*✅ Ressursen kan leses/);
     assert.equal((await mcp.call("write_report", { file: path.join(dir, "..", "utenfor.md") })).isError, true);
     assert.equal((await mcp.call("write_report", { file: path.join(dir, "rapport.txt") })).isError, true);

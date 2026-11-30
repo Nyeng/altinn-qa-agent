@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { AgentResult } from "../src/agent/loop.js";
-import { newFindings, renderReport, runStatus } from "../src/report/render.js";
+import { hasAccessTest, needsRescan, newFindings, renderReport, runStatus } from "../src/report/render.js";
 
 const result = {
   checks: [
@@ -86,8 +86,10 @@ describe("rapport", () => {
 });
 
 describe("statuslinje", () => {
-  const check = (result: "bestått" | "feilet" | "ikke testet") => ({
+  type Result = "bestått" | "feilet" | "ikke testet" | "ikke aktiv";
+  const check = (result: Result, kind: "krav" | "uautorisert" = "krav") => ({
     criterion: "k",
+    kind,
     coverage: "",
     source: "utledet",
     result,
@@ -95,11 +97,54 @@ describe("statuslinje", () => {
     actual: "",
     calls: [] as number[],
   });
+  const access = check("bestått", "uautorisert");
+
   it("skiller testet, delvis testet og ikke testet", () => {
-    assert.equal(runStatus([check("bestått"), check("feilet")]), "✅ Testet");
-    assert.equal(runStatus([check("bestått"), check("ikke testet")]), "🟡 Delvis testet (1 av 2 krav)");
+    assert.equal(runStatus([check("bestått"), check("feilet"), access]), "✅ Testet");
+    assert.equal(runStatus([check("bestått"), check("ikke testet"), access]), "🟡 Delvis testet (2 av 3 krav)");
     assert.equal(runStatus([check("ikke testet")]), "⚪ Ikke testet");
     assert.equal(runStatus([]), "⚪ Ikke testet");
+  });
+
+  it("er aldri ferdig testet uten tilgangstest med en bruker som ikke skal ha tilgang", () => {
+    assert.equal(runStatus([check("bestått")]), "🟡 Delvis testet (1 av 2 krav – mangler tilgangstest)");
+    assert.equal(
+      runStatus([check("bestått"), check("ikke testet", "uautorisert")]),
+      "🟡 Delvis testet (1 av 2 krav – mangler tilgangstest)",
+    );
+    assert.equal(hasAccessTest([access]), true);
+    assert.equal(hasAccessTest([check("ikke testet", "uautorisert")]), false);
+  });
+
+  it("melder ny skanning når noe ikke er aktivt i miljøet ennå", () => {
+    assert.equal(runStatus([check("ikke aktiv")]), "🔁 Ikke aktiv i miljøet ennå");
+    assert.equal(
+      runStatus([check("bestått"), check("ikke aktiv"), access]),
+      "🟡 Delvis testet (2 av 3 krav – resten ikke aktiv ennå)",
+    );
+    assert.equal(needsRescan([check("bestått"), check("ikke aktiv")]), true);
+    assert.equal(needsRescan([check("bestått"), check("ikke testet")]), false);
+  });
+});
+
+describe("tilgangstest i rapporten", () => {
+  const base = { ...result, findings: [] } as AgentResult;
+  const meta = { env: "at22", model: "m" };
+
+  it("står som ikke testet når den mangler, så den ikke glipper", () => {
+    const md = renderReport(base, meta);
+    assert.match(md, /- ⚪ Ikke testet: 🔒 Bruker uten tilgang avvises/);
+  });
+
+  it("markeres med lås, og ikke aktive krav vises for seg", () => {
+    const checks = [
+      { ...base.checks[0], kind: "uautorisert", criterion: "Privatperson ser ikke firmaets klienter" },
+      { ...base.checks[1], result: "ikke aktiv", actual: "Ruten gir 404 (#1)" },
+    ];
+    const md = renderReport({ ...base, checks } as AgentResult, meta);
+    assert.match(md, /- ✅ 🔒 Privatperson ser ikke firmaets klienter/);
+    assert.match(md, /- 🔁 Ikke aktiv ennå: PUT trimmer – Ruten gir 404 \(#1\)/);
+    assert.doesNotMatch(md, /Bruker uten tilgang avvises/);
   });
 });
 

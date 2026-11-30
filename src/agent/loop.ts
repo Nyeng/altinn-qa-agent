@@ -50,6 +50,7 @@ export async function runAgent(opts: {
   let wrapUpRequested = false;
   let wrapUpRounds = 0;
   let nudged = false;
+  let accessNudged = false;
   let summary = "";
   let stopReason = "";
 
@@ -99,6 +100,14 @@ export async function runAgent(opts: {
       nudged = true;
       onEvent({ type: "text", text: `↩️ ${giveUp}` });
       messages.push({ role: "user", content: giveUp });
+      continue;
+    }
+    // Tilgangstesten er påkrevd for alle features. Avslutter modellen uten å ha registrert den, bes den én gang.
+    const access = accessTestMissing(response.stop_reason, session, accessNudged);
+    if (access) {
+      accessNudged = true;
+      onEvent({ type: "text", text: `↩️ ${access}` });
+      messages.push({ role: "user", content: access });
       continue;
     }
     if (response.stop_reason !== "tool_use") break; // end_turn, max_tokens, refusal ...
@@ -171,6 +180,20 @@ function untestedEarly(stop: string | null, steps: number, session: Session, don
     `${untested.map((c) => `"${c.criterion}"`).join(", ")}. Budsjettet er til for å bruke: prøv minst to andre ` +
     `veier for hvert av dem (annen testbruker eller kategori, opprett egne testdata med POST og slett dem igjen, ` +
     `api_reference). Registrer resultatet med record_check med nøyaktig samme criterion - det erstatter det gamle.`
+  );
+}
+
+function accessTestMissing(stop: string | null, session: Session, done: boolean): string | undefined {
+  if (done || stop !== "end_turn") return undefined;
+  if (session.checks.some((c) => c.kind === "uautorisert")) return undefined;
+  // Er ingenting aktivt i miljøet ennå, er det ingenting å teste tilgang til - det tas ved ny skanning.
+  if (session.checks.length && session.checks.every((c) => c.result === "ikke aktiv")) return undefined;
+  return (
+    "Du har ikke registrert tilgangstesten som er påkrevd for alle features: la en EKSISTERENDE bruker som ikke " +
+    "skal ha tilgang (ingen relasjon til parten, feil rolle, annen virksomhet - f.eks. privatperson eller " +
+    "unreachablePartyUuid i partsstruktur-grenser) prøve funksjonaliteten, med en positiv kontroll fra en bruker " +
+    "som skal ha tilgang. Ugyldige UUID-er teller ikke. Registrer med record_check og kind 'uautorisert'. Er " +
+    "budsjettet brukt opp, registrer den som 'ikke testet' med årsak og hva som trengs."
   );
 }
 

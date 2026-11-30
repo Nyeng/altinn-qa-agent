@@ -54,7 +54,11 @@ Argumenter: en PR- eller Feature-lenke (altinn-access-management-frontend eller 
 6. **Utforsk det som er nytt:** les siden via snapshot (roller og navn), handle med rolle + navn. Planlegg ut
    fra kravene, og treff den **endrede** flyten med inndata som utløser den:
    - grenseverdier og tomme tilstander (ingen parter, mange parter, lange navn, æøå)
-   - tilgangskontroll: kan bruker-B se eller gjøre det bare bruker-A skal?
+   - **tilgangstest (påkrevd for hver feature):** logg inn med en eksisterende testbruker som IKKE skal ha
+     tilgang (privatperson, bruker i en annen virksomhet, `unreachablePartyUuid` i partsstruktur-grenser) og prøv
+     den nye flyten: vises parten/dataene, og kan vedkommende gjøre det bare bruker-A skal (også via dyplenke
+     rett til siden)? Ugyldige eller ikke-eksisterende ID-er teller ikke - det tester validering, ikke tilgang.
+     Står alltid i rapporten som et eget punkt merket 🔒, også når det ikke ble testet.
    - feilhåndtering: feilmeldinger, tilbakeknapp, oppdatering midt i en flyt
    - tilgjengelighet: se steg 7 (universell utforming)
      Ta skjermbilde ved funn.
@@ -99,6 +103,7 @@ Argumenter: en PR- eller Feature-lenke (altinn-access-management-frontend eller 
 - ✅ <krav i klarspråk>
 - ❌ <krav> – <hva som faktisk skjedde>
 - ⚪ Ikke testet: <krav> – <kort hvorfor>
+- ✅ 🔒 <bruker uten tilgang (hvem) ser/får ikke …>
 
 **Funn**
 - 🐞 **<kort tittel>** (<alvorlighet>)

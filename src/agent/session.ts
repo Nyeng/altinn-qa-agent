@@ -28,9 +28,16 @@ export type HttpLogEntry = {
 
 export type Check = {
   criterion: string;
+  /**
+   * "krav": et akseptansekriterium. "uautorisert": en eksisterende bruker som IKKE skal ha tilgang, prøver
+   * funksjonaliteten. Hver økt skal ha minst én (håndheves i record_check, løkka og rapporten).
+   * Mangler i økter lagret før feltet fantes - regnes da som "krav".
+   */
+  kind?: "krav" | "uautorisert";
   coverage: string;
   source: string;
-  result: "bestått" | "feilet" | "ikke testet";
+  /** "ikke aktiv": funksjonaliteten finnes ikke i miljøet ennå (flagg av, ikke deployet) - skannes på nytt. */
+  result: "bestått" | "feilet" | "ikke testet" | "ikke aktiv";
   expected: string;
   actual: string;
   calls: number[];

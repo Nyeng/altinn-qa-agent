@@ -1,21 +1,35 @@
 import type { AgentResult } from "../agent/loop.js";
-import type { HttpLogEntry } from "../agent/session.js";
+import type { Check, HttpLogEntry } from "../agent/session.js";
 import type { TestUser } from "../altinn/test-users.js";
 
 // Rapporten er bevisst kort: en punktliste over hva som er verifisert (mot akseptansekriterier der de finnes)
 // og eventuelle funn. Reproduksjon (curl + svar) ligger sammenfoldet under hvert funn.
 // Forespørsler og svar hentes fra HTTP-loggen (fasit), ikke fra modellens tekst.
 
-const ICON = { bestått: "✅", feilet: "❌", "ikke testet": "⚪" } as const;
-
 /** Funn som ikke er meldt i altinn-auth fra før - bare de holder issuen åpen til vurdering. */
 export const newFindings = (findings: AgentResult["findings"]) => findings.filter((f) => !f.knownIssue).length;
 
-/** Statuslinjen i issueteksten: skiller helt testet fra delvis og ikke testet. */
-export function runStatus(checks: AgentResult["checks"]): string {
-  const untested = checks.filter((c) => c.result === "ikke testet").length;
-  if (checks.length === 0 || untested === checks.length) return "⚪ Ikke testet";
-  if (untested > 0) return `🟡 Delvis testet (${checks.length - untested} av ${checks.length} krav)`;
+const isAccessCheck = (c: Check) => c.kind === "uautorisert";
+const tested = (c: Check) => c.result === "bestått" || c.result === "feilet";
+
+/** Er noe ikke aktivt i miljøet ennå (flagg av, ikke deployet)? Da skal endringen skannes på nytt senere. */
+export const needsRescan = (checks: Check[]) => checks.some((c) => c.result === "ikke aktiv");
+
+/** Har økten testet tilgang med en bruker som IKKE skal ha det? Påkrevd for alle features. */
+export const hasAccessTest = (checks: Check[]) => checks.some((c) => isAccessCheck(c) && tested(c));
+
+/** Statuslinjen i issueteksten: skiller helt testet fra delvis, ikke aktiv og ikke testet. */
+export function runStatus(checks: Check[]): string {
+  const done = checks.filter(tested).length;
+  if (done === 0) return needsRescan(checks) ? "🔁 Ikke aktiv i miljøet ennå" : "⚪ Ikke testet";
+  // Tilgangstesten er et eget krav: mangler den, er økten ikke ferdig testet uansett hva resten viser.
+  const total = checks.length + (hasAccessTest(checks) || checks.some(isAccessCheck) ? 0 : 1);
+  if (done < total) {
+    const notes = [needsRescan(checks) && "resten ikke aktiv ennå", !hasAccessTest(checks) && "mangler tilgangstest"]
+      .filter(Boolean)
+      .join(", ");
+    return `🟡 Delvis testet (${done} av ${total} krav${notes ? ` – ${notes}` : ""})`;
+  }
   return "✅ Testet";
 }
 
@@ -25,14 +39,22 @@ export function renderReport(
 ): string {
   const byId = new Map(result.httpLog.map((e) => [e.id, e]));
 
+  const line = (c: Check) => {
+    const lock = isAccessCheck(c) ? "🔒 " : "";
+    if (c.result === "bestått") return `- ✅ ${lock}${c.criterion}`;
+    if (c.result === "feilet") return `- ❌ ${lock}${c.criterion} – ${c.actual}`;
+    if (c.result === "ikke aktiv") return `- 🔁 Ikke aktiv ennå: ${lock}${c.criterion} – ${c.actual}`;
+    return `- ⚪ Ikke testet: ${lock}${c.criterion} – ${c.actual}${c.coverage ? ` Trengs: ${c.coverage}` : ""}`;
+  };
+  // Tilgangstesten skal alltid stå i rapporten - også når den mangler, så det ikke glipper.
+  const missingAccess =
+    result.checks.some((c) => c.result !== "ikke aktiv") && !result.checks.some(isAccessCheck)
+      ? [
+          "- ⚪ Ikke testet: 🔒 Bruker uten tilgang avvises – ingen tilgangstest med en bruker som ikke skal ha tilgang.",
+        ]
+      : [];
   const verified = result.checks.length
-    ? result.checks.map((c) =>
-        c.result === "bestått"
-          ? `- ✅ ${c.criterion}`
-          : c.result === "feilet"
-            ? `- ❌ ${c.criterion} – ${c.actual}`
-            : `- ⚪ Ikke testet: ${c.criterion} – ${c.actual}${c.coverage ? ` Trengs: ${c.coverage}` : ""}`,
-      )
+    ? [...result.checks.map(line), ...missingAccess]
     : ["- Ingenting ble verifisert."];
 
   const findings = result.findings.length

@@ -73,6 +73,9 @@ jobs:
       QA_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       QA_MODEL: ${{ inputs.model || 'claude-sonnet-5-5' }}
       QA_MAX_STEPS: ${{ inputs.max_steps }}
+      # Ny skanning av det som ikke er aktivt ennå eller feilet (scripts/rescan.mjs) - samme som i pollingen
+      SNOKEN_RESCAN_HOURS: ${{ vars.SNOKEN_RESCAN_HOURS || '24' }}
+      SNOKEN_MAX_RESCANS: ${{ vars.SNOKEN_MAX_RESCANS || '8' }}
     steps:
       - name: Kvitter med 👀
         if: github.event_name == 'issue_comment'
@@ -111,12 +114,15 @@ jobs:
           node scripts/publish.mjs status "$NUMBER" "$(cat reports/status.txt) $(date -u +%Y-%m-%d) i ${{ steps.charter.outputs.env }}"
           # Åpen = til vurdering: bare rapporter med funn står åpne, resten lukkes (oversikten i status-issuen).
           node scripts/publish.mjs triage "$NUMBER" "$(cat reports/findings.txt)"
+          # Ikke aktiv i miljøet ennå (flagg av, ikke deployet): tilbake i køen for ny skanning (scripts/rescan.mjs).
+          if [ "$(cat reports/rescan.txt)" = "true" ]; then node scripts/publish.mjs rescan "$NUMBER" ikke-aktiv; fi
 
       - name: Si fra om feil
         if: failure()
-        run: >-
-          node scripts/publish.mjs status "$NUMBER"
-          "⚠️ Son of Vegard feilet - [logg](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})"
+        run: |
+          node scripts/publish.mjs status "$NUMBER" "⚠️ Son of Vegard feilet - [logg]($QA_RUN_URL)"
+          # Feilede økter prøves igjen senere i stedet for å bli liggende lukket (scripts/rescan.mjs).
+          node scripts/publish.mjs rescan "$NUMBER" feil
 
       - uses: actions/upload-artifact@v4
         if: always()

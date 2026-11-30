@@ -40,6 +40,7 @@ describe("agentløkka", () => {
           toolUse("t2", "record_check", {
             criterion: "k",
             coverage: "c",
+            kind: "uautorisert",
             source: "utledet",
             result: "ikke testet",
             expected: "e",
@@ -78,6 +79,7 @@ describe("agentløkka", () => {
       toolUse("r", "record_check", {
         criterion: "Filtre ",
         coverage: "c",
+        kind: "uautorisert",
         source: "utledet",
         result,
         expected: "e",
@@ -97,6 +99,37 @@ describe("agentløkka", () => {
     assert.match(String(requests[2].messages.at(-1)!.content), /0 av 20 steg.*"Filtre "/s);
     assert.equal(result.summary, "Ferdig.");
     assert.equal(result.checks.length, 1); // samme krav erstattes, ikke dupliseres
+  });
+
+  it("ber om tilgangstest én gang når modellen avslutter uten", async () => {
+    const { session } = testSession();
+    const { client, requests } = scriptedClient([
+      { stop: "end_turn", content: [{ type: "text", text: "Ferdig." }] },
+      { stop: "end_turn", content: [{ type: "text", text: "Ferdig igjen." }] },
+    ]);
+
+    const result = await runAgent({ client, session, tools: createTools(session), system: "s", charter: "c" });
+
+    assert.equal(requests.length, 2); // én påminnelse, ikke flere
+    assert.match(String(requests[1].messages.at(-1)!.content), /tilgangstesten.*kind 'uautorisert'/s);
+    assert.equal(result.summary, "Ferdig igjen.");
+  });
+
+  it("ber ikke om tilgangstest når ingenting er aktivt i miljøet ennå", async () => {
+    const { session } = testSession();
+    session.checks.push({
+      criterion: "k",
+      kind: "krav",
+      coverage: "c",
+      source: "utledet",
+      result: "ikke aktiv",
+      expected: "e",
+      actual: "404",
+      calls: [1],
+    });
+    const { client, requests } = scriptedClient([{ stop: "end_turn", content: [{ type: "text", text: "Ferdig." }] }]);
+    await runAgent({ client, session, tools: createTools(session), system: "s", charter: "c" });
+    assert.equal(requests.length, 1);
   });
 
   it("ber om oppsummering når maks steg er nådd, og stopper hvis modellen fortsetter", async () => {
@@ -119,6 +152,7 @@ describe("agentløkka", () => {
     const check = {
       criterion: "k",
       coverage: "c",
+      kind: "uautorisert",
       source: "utledet",
       result: "ikke testet",
       expected: "e",

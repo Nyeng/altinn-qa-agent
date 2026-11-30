@@ -114,7 +114,7 @@ describe("record_check og report_finding", () => {
   it("krever kall som finnes, og minst ett kall for testede krav", async () => {
     const { session } = testSession();
     const tools = createTools(session);
-    const check = { criterion: "k", coverage: "c", source: "utledet", expected: "e", actual: "a" };
+    const check = { criterion: "k", kind: "krav", coverage: "c", source: "utledet", expected: "e", actual: "a" };
     assert.equal(
       (await runTool(tools, "record_check", { ...check, result: "bestått", calls: [] }, session)).isError,
       true,
@@ -128,6 +128,55 @@ describe("record_check og report_finding", () => {
       undefined,
     );
     assert.equal(session.checks.length, 1);
+  });
+});
+
+describe("tilgangstest og ikke aktiv", () => {
+  const entry = (id: number, user: string, status: number) => ({
+    id,
+    user,
+    auth: "<token>",
+    api: "platform",
+    method: "GET",
+    path: "/x",
+    url: "https://platform.at22.altinn.cloud/x",
+    requestHeaders: {},
+    status,
+    responseExcerpt: "",
+    why: "",
+    ms: 1,
+  });
+  const check = {
+    criterion: "Uvedkommende ser ikke parten",
+    coverage: "c",
+    source: "utledet",
+    expected: "e",
+    actual: "a",
+  };
+
+  it("krever kall fra minst to brukere: positiv kontroll og en som ikke skal ha tilgang", async () => {
+    const { session } = testSession();
+    const tools = createTools(session);
+    session.httpLog.push(entry(1, "bruker-A", 200), entry(2, "bruker-A", 403), entry(3, "bruker-B", 403));
+    const access = { ...check, kind: "uautorisert", result: "bestått" };
+    const sameUser = await runTool(tools, "record_check", { ...access, calls: [1, 2] }, session);
+    assert.equal(sameUser.isError, true);
+    assert.match(sameUser.content, /minst to brukere/);
+    assert.equal((await runTool(tools, "record_check", { ...access, calls: [1, 3] }, session)).isError, undefined);
+    // Ikke testet trenger ingen kall - men årsaken står i rapporten
+    assert.equal(
+      (await runTool(tools, "record_check", { ...access, result: "ikke testet", calls: [] }, session)).isError,
+      undefined,
+    );
+  });
+
+  it("'ikke aktiv' må vise kallet som viser at funksjonaliteten mangler", async () => {
+    const { session } = testSession();
+    const tools = createTools(session);
+    session.httpLog.push(entry(1, "bruker-A", 404));
+    const inactive = { ...check, kind: "krav", result: "ikke aktiv" };
+    assert.equal((await runTool(tools, "record_check", { ...inactive, calls: [] }, session)).isError, true);
+    assert.equal((await runTool(tools, "record_check", { ...inactive, calls: [1] }, session)).isError, undefined);
   });
 });
 
